@@ -9,7 +9,6 @@ DukeNeuroX4AudioProcessorEditor::DukeNeuroX4AudioProcessorEditor(DukeNeuroX4Audi
     rate.addItemList({"1/4","1/8","1/8T","1/16","1/16T","1/32"},1); addAndMakeVisible(rate);
     rateAttach=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"arpRate",rate);
     arp.setButtonText("ARP ENGINE"); addAndMakeVisible(arp); arpAttach=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.parameters,"arpOn",arp);
-    startTimerHz(30);
 }
 void DukeNeuroX4AudioProcessorEditor::paint(juce::Graphics& g)
 {
@@ -37,4 +36,3 @@ void DukeNeuroX4AudioProcessorEditor::resized()
     const int ys[]={175,175,175,175,175,210,210,210,210,210,420,420,420,420,420};
     for(size_t i=0;i<knobs.size();++i) knobs[i]->setBounds(xs[i],ys[i],70,78);
 }
-void DukeNeuroX4AudioProcessorEditor::timerCallback(){ repaint(495,100,465,190); }
