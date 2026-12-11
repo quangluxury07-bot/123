@@ -2,7 +2,7 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 
-class DukeNeuroX4AudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class DukeNeuroX4AudioProcessorEditor final : public juce::AudioProcessorEditor
 {
 public:
     explicit DukeNeuroX4AudioProcessorEditor(DukeNeuroX4AudioProcessor&);
@@ -18,6 +18,5 @@ private:
     juce::ToggleButton arp;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttach, rateAttach;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpAttach;
-    void timerCallback() override;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DukeNeuroX4AudioProcessorEditor)
 };
