@@ -74,7 +74,6 @@ void DukeNeuroX4AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                     arpNotes.add(juce::jlimit(0, 127, note + 12 * octave));
             arpNotes.sort();
         }
-        arpNotes.removeDuplicates(false);
     };
 
     auto chooseNote = [this, mode]() -> int
