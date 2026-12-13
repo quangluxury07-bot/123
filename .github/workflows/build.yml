@@ -8,10 +8,17 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Configure
+      - name: Configure x64
         run: cmake -S . -B build -A x64
       - name: Build VST3
-        run: cmake --build build --config Release --target DukeNeuroX4_VST3
+        run: cmake --build build --config Release --target DukeNeuroX4_VST3 --parallel
+      - name: Verify VST3 bundle
+        shell: pwsh
+        run: |
+          $plugin = "build/DukeNeuroX4_artefacts/Release/VST3/DUKE NEURO X4.vst3"
+          if (!(Test-Path $plugin)) { throw "VST3 bundle not found: $plugin" }
+          if (!(Test-Path "$plugin/Contents/x86_64-win/DUKE NEURO X4.vst3")) { throw "Windows x64 VST3 binary missing" }
+          Get-ChildItem $plugin -Recurse | Select-Object FullName, Length
       - name: Upload VST3 artifact
         uses: actions/upload-artifact@v4
         with:
