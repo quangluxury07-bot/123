@@ -44,6 +44,7 @@ private:
     juce::File sampleFile;
     double sourceSampleRate = 44100.0, currentSampleRate = 44100.0;
     std::array<Voice, 16> voices;
+    size_t nextVoiceToSteal = 0;
     juce::dsp::StateVariableTPTFilter<float> filterL, filterR;
     double lfoPhase = 0.0;
     juce::Random random;
