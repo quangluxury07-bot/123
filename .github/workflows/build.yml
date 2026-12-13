@@ -10,8 +10,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure x64
         run: cmake -S . -B build -A x64
-      - name: Build VST3
-        run: cmake --build build --config Release --target DukeNeuroX4_VST3 --parallel
+      - name: Build VST3 and runtime smoke test
+        run: cmake --build build --config Release --target DukeNeuroX4_VST3 DukeNeuroX4_SmokeTest --parallel
+      - name: Instantiate processor and open editor
+        shell: pwsh
+        run: |
+          & "build/Release/DukeNeuroX4_SmokeTest.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Plugin runtime smoke test failed with exit code $LASTEXITCODE" }
       - name: Verify VST3 bundle
         shell: pwsh
         run: |
