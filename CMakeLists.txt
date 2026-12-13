@@ -33,7 +33,8 @@ target_link_libraries(DukeNeuroX4 PRIVATE juce::juce_audio_utils juce::juce_dsp 
 
 
 # Runtime smoke test: instantiate the processor and construct its editor on Windows CI.
-add_executable(DukeNeuroX4_SmokeTest
+juce_add_console_app(DukeNeuroX4_SmokeTest PRODUCT_NAME "DUKE NEURO X4 Runtime Smoke Test")
+target_sources(DukeNeuroX4_SmokeTest PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Tests/PluginSmokeTest.cpp)
