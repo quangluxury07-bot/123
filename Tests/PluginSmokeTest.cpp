@@ -20,8 +20,6 @@ int main()
             return 11;
 
         editor->setVisible(true);
-        if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
-            mm->runDispatchLoopUntil(150);
         editor->setVisible(false);
         editor.reset();
 
