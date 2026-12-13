@@ -3,216 +3,194 @@
 
 DukeNeuroX4AudioProcessor::DukeNeuroX4AudioProcessor()
  : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-   parameters(*this, nullptr, "PARAMETERS", createParameters()) {}
+   parameters(*this, nullptr, "PARAMETERS", createParameters())
+{
+    formatManager.registerBasicFormats();
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout DukeNeuroX4AudioProcessor::createParameters()
 {
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
-    auto choice = [&p](const char* id, const char* name, StringArray opts, int def) { p.push_back(std::make_unique<AudioParameterChoice>(id, name, opts, def)); };
-    auto f = [&p](const char* id, const char* name, float lo, float hi, float def, float step=0.01f) { p.push_back(std::make_unique<AudioParameterFloat>(id, name, NormalisableRange<float>(lo,hi,step), def)); };
-    auto b = [&p](const char* id, const char* name, bool def) { p.push_back(std::make_unique<AudioParameterBool>(id,name,def)); };
-    choice("arpMode","Arp Mode",{"Up","Down","Up/Down","Random","Octave"},0);
-    choice("arpRate","Sync Rate",{"1/4","1/8","1/8T","1/16","1/16T","1/32"},1);
-    f("tempo","Tempo",40,240,120,1); f("gate","Gate",1,100,75,1); f("octaves","Octaves",1,4,2,1); b("arpOn","Arpeggiator",true);
-    f("lfoRate","LFO Rate",0.05f,20,3,0.01f); f("lfoDepth","LFO Depth",0,1,0.35f); f("envAmount","Envelope Amount",0,1,0.3f);
-    f("drift","Drift",0,1,0.15f); f("curve","Curve",0,1,0.5f); f("swing","Swing",0,0.5f,0.0f);
-    f("gateSteps","Gate Steps",1,16,8,1); f("crush","Crush",1,16,4,1); f("sampleRate","Sample Rate",1000,44100,12000,100); f("mix","BitMorph Mix",0,1,0.25f);
-    f("cutoff","Filter Cutoff",20,20000,12000,1); f("resonance","Resonance",0.1f,1,0.2f); f("output","Output",0,1,0.8f);
-    return {p.begin(),p.end()};
+    auto f = [&p](const char* id, const char* name, float lo, float hi, float def, float step = 0.01f)
+    { p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{id, 1}, name, NormalisableRange<float>(lo, hi, step), def)); };
+    auto c = [&p](const char* id, const char* name, StringArray values, int def)
+    { p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{id, 1}, name, values, def)); };
+    auto b = [&p](const char* id, const char* name, bool def)
+    { p.push_back(std::make_unique<AudioParameterBool>(ParameterID{id, 1}, name, def)); };
+
+    f("attack","Attack",0.001f,5.0f,0.01f); f("decay","Decay",0.001f,5.0f,0.25f);
+    f("sustain","Sustain",0.0f,1.0f,0.8f); f("release","Release",0.005f,8.0f,0.35f);
+    c("filterType","Filter Type",{"Low Pass","High Pass","Band Pass"},0);
+    f("cutoff","Cutoff",20.0f,20000.0f,16000.0f,1.0f); f("resonance","Resonance",0.1f,1.0f,0.25f);
+    c("playMode","Playback",{"One Shot","Loop"},0); f("gain","Sample Gain",0.0f,1.5f,0.8f);
+    c("performance","Performance",{"Mono","Poly","Legato"},1);
+    f("voices","Voices",1.0f,16.0f,8.0f,1.0f); f("unison","Unison",1.0f,8.0f,1.0f,1.0f);
+    f("detune","Detune",0.0f,50.0f,8.0f); f("variation","Variation",0.0f,1.0f,0.15f);
+    f("stereo","Stereo Width",0.0f,2.0f,1.0f); c("distType","Distortion",{"Off","Soft Clip","Hard Clip","Fold","Bit Crush"},0);
+    f("drive","Drive",0.0f,24.0f,3.0f); f("distMix","Dist Mix",0.0f,1.0f,0.0f);
+    f("lfoRate","LFO Rate",0.05f,20.0f,3.0f); f("lfoDepth","LFO Depth",0.0f,1.0f,0.0f);
+    b("tremolo","Tremolo",false);
+    return {p.begin(), p.end()};
 }
 
 void DukeNeuroX4AudioProcessor::prepareToPlay(double sr, int)
 {
-    sampleRateHz = sr; beatPosition = 0; lfoPhase = driftPhase = 0; samplesUntilStep = 0;
-    filterL.setType(juce::dsp::StateVariableTPTFilterType::lowpass); filterR.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    currentSampleRate = sr;
     filterL.prepare({sr, 512, 1}); filterR.prepare({sr, 512, 1});
-    sampleHoldCounter = 0; sampleHeld = 0.0f;
-    for (auto& v : voices) v = {};
+    filterL.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    filterR.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    lfoPhase = 0.0;
+    for (auto& v : voices) { v.envelope.setSampleRate(sr); v.active = false; }
 }
 void DukeNeuroX4AudioProcessor::releaseResources() {}
-void DukeNeuroX4AudioProcessor::triggerVoice(int note, float velocity)
+
+bool DukeNeuroX4AudioProcessor::loadSample(const juce::File& file)
 {
-    auto* v = &*std::min_element(voices.begin(), voices.end(), [](const Voice& a,const Voice& b){ return (!a.active ? -1.0f : a.env) < (!b.active ? -1.0f : b.env); });
-    v->note=note; v->phase=0; v->env=velocity; v->release=0; v->active=true;
+    std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(file));
+    if (reader == nullptr || reader->lengthInSamples <= 0) return false;
+    const int channels = (int)juce::jlimit<int64_t>(1, 2, reader->numChannels);
+    const int length = (int)juce::jmin<int64_t>(reader->lengthInSamples, (int64_t)reader->sampleRate * 120);
+    juce::AudioBuffer<float> loaded(channels, length);
+    if (!reader->read(&loaded, 0, length, 0, true, channels > 1)) return false;
+    {
+        const juce::ScopedLock lock(sampleLock);
+        sampleData = std::move(loaded);
+        sourceSampleRate = reader->sampleRate;
+        sampleFile = file;
+    }
+    for (auto& v : voices) v.active = false;
+    return true;
+}
+
+juce::String DukeNeuroX4AudioProcessor::getSampleName() const
+{
+    const juce::ScopedLock lock(sampleLock);
+    return sampleFile.existsAsFile() ? sampleFile.getFileName() : "NO SAMPLE LOADED";
+}
+
+float DukeNeuroX4AudioProcessor::readSample(int channel, int position) const
+{
+    const int ch = juce::jmin(channel, sampleData.getNumChannels() - 1);
+    if (ch < 0 || position < 0 || position >= sampleData.getNumSamples()) return 0.0f;
+    return sampleData.getSample(ch, position);
+}
+
+void DukeNeuroX4AudioProcessor::noteOn(int note, float velocity)
+{
+    const int performance = (int)get("performance");
+    if (performance != 1)
+        for (auto& v : voices) if (v.active) { v.envelope.noteOff(); if (performance == 0) v.active = false; }
+    auto it = std::find_if(voices.begin(), voices.end(), [](const Voice& v) { return !v.active; });
+    if (it == voices.end()) it = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) { return a.envelope.getCurrent עלValue() < b.envelope.getCurrentValue(); });
+    auto& v = *it;
+    v.note = note; v.position = 0.0; v.velocity = velocity; v.active = true;
+    v.increment = juce::MidiMessage::getMidiNoteInHertz(note) / juce::MidiMessage::getMidiNoteInHertz(60) * sourceSampleRate / currentSampleRate;
+    juce::ADSR::Parameters env { get("attack"), get("decay"), get("sustain"), get("release") };
+    v.envelope.setParameters(env); v.envelope.noteOn();
+}
+void DukeNeuroX4AudioProcessor::noteOff(int note)
+{
+    for (auto& v : voices) if (v.active && v.note == note) v.envelope.noteOff();
 }
 
 void DukeNeuroX4AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int numSamples = buffer.getNumSamples();
-    const auto incoming = midi;
+    buffer.clear();
+    const juce::ScopedLock sampleGuard(sampleLock);
+    juce::ADSR::Parameters env { get("attack"), get("decay"), get("sustain"), get("release") };
+    for (auto& v : voices) v.envelope.setParameters(env);
+
+    for (const auto metadata : midi)
+    {
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn()) noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+        else if (msg.isNoteOff()) noteOff(msg.getNoteNumber());
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) for (auto& v : voices) v.envelope.noteOff();
+    }
     midi.clear();
 
-    const bool arpEnabled = get("arpOn") > 0.5f;
-    double bpm = juce::jlimit(40.0, 240.0, (double)get("tempo"));
-    if (auto* playHead = getPlayHead())
-        if (auto position = playHead->getPosition())
-            if (auto hostBpm = position->getBpm())
-                bpm = juce::jlimit(20.0, 300.0, *hostBpm);
+    const int filterMode = (int)get("filterType");
+    const auto type = filterMode == 1 ? juce::dsp::StateVariableTPTFilterType::highpass :
+                      filterMode == 2 ? juce::dsp::StateVariableTPTFilterType::bandpass :
+                                        juce::dsp::StateVariableTPTFilterType::lowpass;
+    filterL.setType(type); filterR.setType(type);
+    filterL.setCutoffFrequency(get("cutoff")); filterR.setCutoffFrequency(get("cutoff"));
+    filterL.setResonance(get("resonance")); filterR.setResonance(get("resonance"));
 
-    static constexpr double beatDivisions[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    const int rateIndex = juce::jlimit(0, 5, (int)get("arpRate"));
-    const double samplesPerStep = juce::jmax(1.0, sampleRateHz * 60.0 / bpm * beatDivisions[rateIndex]);
-    const int gatePercent = juce::jlimit(1, 100, (int)get("gate"));
-    const int octaveCount = juce::jlimit(1, 4, (int)get("octaves"));
-    const int mode = juce::jlimit(0, 4, (int)get("arpMode"));
-
-    auto rebuildArpNotes = [this, octaveCount, mode]()
+    const int sampleLength = sampleData.getNumSamples();
+    const int mode = (int)get("distType");
+    const float drive = juce::Decibels::decibelsToGain(get("drive"));
+    const float wet = get("distMix"), width = get("stereo"), outputGain = get("gain");
+    const float lfoDepth = get("lfoDepth");
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
-        arpNotes.clear();
-        if (mode == 4)
+        float left = 0.0f, right = 0.0f;
+        for (auto& v : voices)
         {
-            for (int note : heldNotes)
-                for (int octave = 0; octave < octaveCount; ++octave)
-                    arpNotes.add(juce::jlimit(0, 127, note + 12 * octave));
-        }
-        else
-        {
-            for (int octave = 0; octave < octaveCount; ++octave)
-                for (int note : heldNotes)
-                    arpNotes.add(juce::jlimit(0, 127, note + 12 * octave));
-            arpNotes.sort();
-        }
-    };
-
-    auto chooseNote = [this, mode]() -> int
-    {
-        const int count = arpNotes.size();
-        if (count == 0) return -1;
-        if (mode == 3) return arpNotes.getReference(random.nextInt(count));
-        if (mode == 1) return arpNotes.getReference(count - 1 - (arpIndex % count));
-        if (mode == 2 && count > 1)
-        {
-            const int period = count * 2 - 2;
-            const int position = arpIndex % period;
-            const int index = position < count ? position : period - position;
-            return arpNotes.getReference(index);
-        }
-        return arpNotes.getReference(arpIndex % count);
-    };
-
-    auto emitNoteOff = [this, &midi](int sampleOffset)
-    {
-        if (lastArpNote >= 0)
-        {
-            midi.addEvent(juce::MidiMessage::noteOff(1, lastArpNote), sampleOffset);
-            lastArpNote = -1;
-        }
-    };
-
-    juce::MidiBuffer::Iterator iterator(incoming);
-    juce::MidiMessage inputMessage;
-    int inputSample = 0;
-    bool hasInput = iterator.getNextEvent(inputMessage, inputSample);
-
-    if (!arpEnabled)
-    {
-        for (const auto metadata : incoming)
-            midi.addEvent(metadata.getMessage(), metadata.samplePosition);
-        heldNotes.clear();
-        lastArpNote = -1;
-        samplesUntilStep = 0;
-    }
-
-    for (int sample = 0; sample < numSamples; ++sample)
-    {
-        if (arpEnabled)
-        {
-            while (hasInput && inputSample <= sample)
+            if (!v.active) continue;
+            float sL = 0.0f, sR = 0.0f;
+            if (sampleLength > 0)
             {
-                if (inputMessage.isNoteOn())
+                const int index = (int)v.position;
+                if (index >= sampleLength)
                 {
-                    const int note = inputMessage.getNoteNumber();
-                    if (!heldNotes.contains(note)) heldNotes.add(note);
+                    if ((int)get("playMode") == 1) v.position = std::fmod(v.position, (double)sampleLength);
+                    else { v.active = false; continue; }
                 }
-                else if (inputMessage.isNoteOff())
-                    heldNotes.removeAllInstancesOf(inputMessage.getNoteNumber());
-                else if (inputMessage.isAllNotesOff() || inputMessage.isAllSoundOff())
-                    heldNotes.clear();
-                else
-                    midi.addEvent(inputMessage, sample);
-                hasInput = iterator.getNextEvent(inputMessage, inputSample);
-            }
-
-            if (heldNotes.isEmpty())
-            {
-                emitNoteOff(sample);
-                samplesUntilStep = 0;
-                arpIndex = 0;
+                const int safeIndex = juce::jlimit(0, sampleLength - 1, (int)v.position);
+                sL = readSample(0, safeIndex); sR = readSample(sampleData.getNumChannels() > 1 ? 1 : 0, safeIndex);
+                v.position += v.increment;
             }
             else
             {
-                if (samplesUntilStep <= 0)
-                {
-                    emitNoteOff(sample);
-                    rebuildArpNotes();
-                    const int note = chooseNote();
-                    if (note >= 0)
-                    {
-                        midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.85f), sample);
-                        triggerVoice(note, 0.85f);
-                        lastArpNote = note;
-                        ++arpIndex;
-                        const auto duration = (int64_t)juce::jmax(1.0, samplesPerStep * gatePercent / 100.0);
-                        samplesUntilStep = (int64_t)juce::jmax(1.0, samplesPerStep);
-                        noteGateRemaining = duration;
-                    }
-                }
-                else
-                    --samplesUntilStep;
-
-                if (lastArpNote >= 0 && noteGateRemaining > 0)
-                {
-                    --noteGateRemaining;
-                    if (noteGateRemaining == 0)
-                        emitNoteOff(sample);
-                }
+                const float osc = std::sin((float)(v.position * juce::MathConstants<double>::twoPi * 440.0 / currentSampleRate));
+                sL = sR = osc; v.position += juce::MidiMessage::getMidiNoteInHertz(v.note) / 440.0;
             }
+            const float e = v.envelope.getNextSample() * v.velocity;
+            left += sL * e; right += sR * e;
+            if (!v.envelope.isActive()) v.active = false;
         }
-
-        const float lfo = (float)(0.5 + 0.5 * std::sin(lfoPhase));
-        lfoPhase += juce::MathConstants<double>::twoPi * get("lfoRate") / sampleRateHz;
+        const float lfo = 1.0f - lfoDepth * (0.5f + 0.5f * std::sin((float)lfoPhase));
+        lfoPhase += juce::MathConstants<double>::twoPi * get("lfoRate") / currentSampleRate;
         if (lfoPhase > juce::MathConstants<double>::twoPi) lfoPhase -= juce::MathConstants<double>::twoPi;
-        driftPhase += 0.0007 + get("drift") * 0.002;
-        const float driftMod = std::sin((float)driftPhase) * get("drift") * 0.012f;
-        const float curveMod = std::pow(lfo, juce::jmap(get("curve"), 0.35f, 2.5f)) * get("envAmount");
-        const int gateStep = (int)(beatPosition * juce::jmax(1.0f, get("gateSteps"))) % 16;
-        gateValue = ((gateStep % 2) == 0 || gateStep < 2) ? 1.0f : 0.18f;
-        float sum = 0.0f;
-        for (auto& voice : voices)
+        if (get("tremolo") > 0.5f) { left *= lfo; right *= lfo; }
+        const float mid = (left + right) * 0.5f, side = (left - right) * 0.5f * width;
+        left = mid + side; right = mid - side;
+        auto shape = [mode, drive](float x)
         {
-            if (!voice.active) continue;
-            const double frequency = juce::MidiMessage::getMidiNoteInHertz(voice.note);
-            voice.phase += juce::MathConstants<double>::twoPi * frequency / sampleRateHz;
-            if (voice.phase > juce::MathConstants<double>::twoPi) voice.phase -= juce::MathConstants<double>::twoPi;
-            voice.env *= 0.99996f;
-            if (voice.env < 0.0005f) voice.active = false;
-            const float oscillator = (float)std::sin(voice.phase);
-            const float modulation = 1.0f + curveMod * 0.35f + driftMod;
-            const float crushAmount = juce::jmax(1.0f, get("crush"));
-            const float crushed = std::round(oscillator * crushAmount) / crushAmount;
-            const float bit = juce::jmap(get("mix"), oscillator, crushed);
-            sum += bit * voice.env * modulation * (arpEnabled ? gateValue : 1.0f);
-        }
-        const float output = std::tanh(sum * 2.2f) * get("output");
-        const int holdPeriod = juce::jmax(1, (int)(sampleRateHz / juce::jlimit(1000.0f, 44100.0f, get("sampleRate"))));
-        if (sampleHoldCounter-- <= 0) { sampleHeld = output; sampleHoldCounter = holdPeriod - 1; }
-        const float rendered = sampleHeld;
-        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-            buffer.setSample(channel, sample, rendered);
-        beatPosition += bpm / (60.0 * sampleRateHz);
+            x *= drive;
+            if (mode == 1) return std::tanh(x);
+            if (mode == 2) return juce::jlimit(-1.0f, 1.0f, x);
+            if (mode == 3) return std::sin(x);
+            if (mode == 4) return std::round(x * 16.0f) / 16.0f;
+            return x;
+        };
+        if (mode != 0) { left = juce::jmap(wet, left, shape(left)); right = juce::jmap(wet, right, shape(right)); }
+        left = filterL.processSample(0, left) * outputGain;
+        right = filterR.processSample(0, right) * outputGain;
+        buffer.setSample(0, i, left);
+        if (buffer.getNumChannels() > 1) buffer.setSample(1, i, right);
     }
-
-    filterL.setCutoffFrequency(get("cutoff")); filterR.setCutoffFrequency(get("cutoff"));
-    filterL.setResonance(get("resonance")); filterR.setResonance(get("resonance"));
-    juce::dsp::AudioBlock<float> block(buffer);
-    if (buffer.getNumChannels() > 0) { auto left = block.getSingleChannelBlock(0); filterL.process(juce::dsp::ProcessContextReplacing<float>(left)); }
-    if (buffer.getNumChannels() > 1) { auto right = block.getSingleChannelBlock(1); filterR.process(juce::dsp::ProcessContextReplacing<float>(right)); }
 }
 
-juce::AudioProcessorEditor* DukeNeuroX4AudioProcessor::createEditor(){ return new DukeNeuroX4AudioProcessorEditor(*this); }
-void DukeNeuroX4AudioProcessor::getStateInformation(juce::MemoryBlock& dest){ auto s=parameters.copyState(); std::unique_ptr<juce::XmlElement> xml(s.createXml()); copyXmlToBinary(*xml,dest); }
-void DukeNeuroX4AudioProcessor::setStateInformation(const void* data,int size){ std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data,size)); if(xml && xml->hasTagName(parameters.state.getType())) parameters.replaceState(juce::ValueTree::fromXml(*xml)); }
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){ return new DukeNeuroX4AudioProcessor(); }
+juce::AudioProcessorEditor* DukeNeuroX4AudioProcessor::createEditor() { return new DukeNeuroX4AudioProcessorEditor(*this); }
+void DukeNeuroX4AudioProcessor::getStateInformation(juce::MemoryBlock& dest)
+{
+    auto state = parameters.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    { const juce::ScopedLock lock(sampleLock); xml->setAttribute("samplePath", sampleFile.getFullPathName()); }
+    copyXmlToBinary(*xml, dest);
+}
+void DukeNeuroX4AudioProcessor::setStateInformation(const void* data, int size)
+{
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
+    if (xml && xml->hasTagName(parameters.state.getType()))
+    {
+        const auto path = xml->getStringAttribute("samplePath");
+        parameters.replaceState(juce::ValueTree::fromXml(*xml));
+        if (path.isNotEmpty()) loadSample(juce::File(path));
+    }
+}
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DukeNeuroX4AudioProcessor(); }
