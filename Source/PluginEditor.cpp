@@ -1,38 +1,100 @@
 #include "PluginEditor.h"
 
-DukeNeuroX4AudioProcessorEditor::DukeNeuroX4AudioProcessorEditor(DukeNeuroX4AudioProcessor& p):AudioProcessorEditor(&p),processor(p)
+DukeNeuroX4AudioProcessorEditor::DukeNeuroX4AudioProcessorEditor(DukeNeuroX4AudioProcessor& p)
+    : AudioProcessorEditor(&p), processor(p)
 {
-    setSize(980,610);
-    for(size_t i=0;i<knobs.size();++i){ knobs[i]=std::make_unique<Knob>(); addAndMakeVisible(*knobs[i]); attachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters,ids[i],*knobs[i]); }
-    mode.addItemList({"UP","DOWN","UP / DOWN","RANDOM","OCTAVE"},1); addAndMakeVisible(mode);
-    modeAttach=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"arpMode",mode);
-    rate.addItemList({"1/4","1/8","1/8T","1/16","1/16T","1/32"},1); addAndMakeVisible(rate);
-    rateAttach=std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"arpRate",rate);
-    arp.setButtonText("ARP ENGINE"); addAndMakeVisible(arp); arpAttach=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.parameters,"arpOn",arp);
+    setSize(1100, 720);
+    for (size_t i = 0; i < knobs.size(); ++i)
+    {
+        knobs[i] = std::make_unique<Knob>();
+        addAndMakeVisible(*knobs[i]);
+        attachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters, ids[i], *knobs[i]);
+    }
+    filterType.addItemList({"LOW PASS","HIGH PASS","BAND PASS"}, 1);
+    playMode.addItemList({"ONE SHOT","LOOP"}, 1);
+    performance.addItemList({"MONO","POLY","LEGATO"}, 1);
+    distortion.addItemList({"OFF","SOFT CLIP","HARD CLIP","FOLD","BIT CRUSH"}, 1);
+    for (auto* c : { &filterType, &playMode, &performance, &distortion }) addAndMakeVisible(*c);
+    filterAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"filterType",filterType);
+    playAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"playMode",playMode);
+    perfAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"performance",performance);
+    distAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters,"distType",distortion);
+    tremolo.setButtonText("TREMOLO"); addAndMakeVisible(tremolo);
+    tremoloAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processor.parameters,"tremolo",tremolo);
+    loadButton.setColour(juce::TextButton::buttonColourId,juce::Colour(0xffb8ff35));
+    loadButton.setColour(juce::TextButton::textColourOffId,juce::Colour(0xff101510));
+    loadButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser>("Choose an audio sample",juce::File{},"*.wav;*.aif;*.aiff;*.flac;*.ogg");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this](const juce::FileChooser& fc)
+            {
+                const auto file = fc.getResult();
+                if (file.existsAsFile() && processor.loadSample(file)) sampleLabel.setText(file.getFileName(),juce::dontSendNotification);
+            });
+    };
+    addAndMakeVisible(loadButton);
+    sampleLabel.setText(processor.getSampleName(),juce::dontSendNotification);
+    sampleLabel.setColour(juce::Label::textColourId,juce::Colours::white);
+    sampleLabel.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(sampleLabel);
 }
+
 void DukeNeuroX4AudioProcessorEditor::paint(juce::Graphics& g)
 {
-    auto bg=juce::Colour(0xff080b09), panel=juce::Colour(0xff111713), edge=juce::Colour(0xff39452b), neon=juce::Colour(0xffd9ff00);
-    g.fillAll(bg); g.setColour(neon); g.setFont(juce::Font(24.0f,juce::Font::bold)); g.drawText("DUKE  /  NEURO X4",24,12,420,34,juce::Justification::left);
-    g.setColour(juce::Colours::grey); g.setFont(11); g.drawText("MODULAR MIDI + SOUND DESIGN INSTRUMENT     |     JUCE 8 / VST3",26,44,600,18,juce::Justification::left);
-    auto box=[&](int x,int y,int w,int h,const juce::String& title){ g.setColour(panel); g.fillRoundedRectangle((float)x,(float)y,(float)w,(float)h,7); g.setColour(edge); g.drawRoundedRectangle((float)x,(float)y,(float)w,(float)h,7,1); g.setColour(neon); g.setFont(13.0f); g.drawText(title,x+12,y+8,w-24,18,juce::Justification::left); };
-    box(20,76,460,235,"01  ARPA-X4  /  MIDI ARPEGGIATOR"); box(495,76,465,235,"02  NEUROFIELD  /  MODULATION MATRIX");
-    box(20,326,300,258,"03  DRIFTCORE  /  TIMBRE MOTION"); box(335,326,300,258,"04  MODCURVE  /  ENVELOPE SHAPER"); box(650,326,310,258,"05  GATE LOOP  +  06  BITMORPH");
-    g.setColour(juce::Colour(0xff718044)); g.setFont(10);
-    g.drawText("UP  •  DOWN  •  PENDULUM  •  RANDOM  •  OCTAVE",34,106,420,16,juce::Justification::left);
-    const juce::String names[15] = {"TEMPO","GATE","OCTAVES","LFO RATE","LFO DEPTH","ENV AMT","DRIFT","CURVE","SWING","STEPS","CRUSH","SR REDUCE","MIX","CUTOFF","OUTPUT"};
-    const int labelX[15] = {35,125,215,305,395,510,600,690,780,870,35,125,215,335,425};
-    const int labelY[15] = {163,163,163,163,163,198,198,198,198,198,408,408,408,408,408};
-    for (int i=0;i<15;++i) { g.setColour(juce::Colours::lightgrey); g.setFont(9); g.drawText(names[i],labelX[i],labelY[i],70,12,juce::Justification::centred); }
-    juce::Path wave; for(int x=0;x<420;++x){ float y=190.0f+std::sin((float)x*0.09f)*22.0f+std::sin((float)x*0.027f)*30.0f; if(x==0) wave.startNewSubPath(510.0f+x,y); else wave.lineTo(510.0f+x,y); }
-    g.setColour(neon.withAlpha(0.9f)); g.strokePath(wave,juce::PathStrokeType(2.0f));
-    g.setColour(juce::Colours::darkgrey); g.setFont(10); g.drawText("LFO 1  →  FILTER / PITCH / BIT DEPTH     •     ENVELOPE → MIX",510,280,420,16,juce::Justification::left);
-    g.setColour(neon); g.drawText("REAL-TIME DSP ACTIVE",24,588,250,14,juce::Justification::left);
+    const auto bg=juce::Colour(0xff080d0a), panel=juce::Colour(0xff111a14), edge=juce::Colour(0xff344a35), neon=juce::Colour(0xffb8ff35);
+    g.fillAll(bg);
+    g.setColour(neon); g.setFont(juce::Font(27.0f,juce::Font::bold));
+    g.drawText("DUKE  /  NEURO X4",24,14,500,36,juce::Justification::left);
+    g.setColour(juce::Colour(0xff91a38f)); g.setFont(11.0f);
+    g.drawText("SAMPLE-BASED SYNTHESIZER  •  PERFORMANCE  •  MODULATION  •  FX",26,49,700,18,juce::Justification::left);
+    auto panelBox=[&](juce::Rectangle<int> r,const juce::String& title)
+    {
+        g.setColour(panel); g.fillRoundedRectangle(r.toFloat(),9.0f);
+        g.setColour(edge); g.drawRoundedRectangle(r.toFloat(),9.0f,1.0f);
+        g.setColour(neon); g.setFont(14.0f); g.drawText(title,r.getX()+14,r.getY()+9,r.getWidth()-28,20,juce::Justification::left);
+    };
+    panelBox({20,82,1060,132},"01  SAMPLE ENGINE");
+    panelBox({20,228,520,206},"02  ENVELOPE  /  ADSR");
+    panelBox({556,228,524,206},"03  FILTER  /  PERFORMANCE");
+    panelBox({20,448,520,244},"04  MODULATION  /  VARIATION");
+    panelBox({556,448,524,244},"05  DISTORTION  /  STEREO");
+    g.setColour(juce::Colour(0xff5c8763)); g.setFont(10.0f);
+    g.drawText("DROP AUDIO FILE HERE OR LOAD SAMPLE",40,119,300,16,juce::Justification::left);
+    g.setColour(neon.withAlpha(0.8f));
+    juce::Path waveform;
+    for (int x=0;x<970;++x)
+    {
+        const float env=0.18f+0.82f*std::sin(juce::MathConstants<float>::pi*(float)x/970.0f);
+        const float y=169.0f+std::sin((float)x*0.11f)*env*18.0f+std::sin((float)x*0.031f)*env*9.0f;
+        if(x==0) waveform.startNewSubPath(80.0f+x,y); else waveform.lineTo(80.0f+x,y);
+    }
+    g.strokePath(waveform,juce::PathStrokeType(1.7f));
+    g.setColour(juce::Colours::grey); g.setFont(10.0f);
+    g.drawText("ADSR",42,257,90,14,juce::Justification::left);
+    g.drawText("FILTER TYPE",574,257,110,14,juce::Justification::left);
+    g.drawText("PLAYBACK / VOICES",574,346,160,14,juce::Justification::left);
+    g.drawText("LFO / TREMOLO / RANDOM VARIATION",42,477,300,14,juce::Justification::left);
+    g.drawText("SATURATION / DRIVE / WIDTH",578,477,260,14,juce::Justification::left);
+    g.setColour(neon); g.setFont(10.0f); g.drawText("MIDI READY  •  VST3 64-BIT",24,699,300,14,juce::Justification::left);
 }
+
 void DukeNeuroX4AudioProcessorEditor::resized()
 {
-    mode.setBounds(34,132,150,25); rate.setBounds(194,132,90,25); arp.setBounds(300,132,150,25);
-    const int xs[]={35,125,215,305,395,510,600,690,780,870,35,125,215,335,425};
-    const int ys[]={175,175,175,175,175,210,210,210,210,210,420,420,420,420,420};
-    for(size_t i=0;i<knobs.size();++i) knobs[i]->setBounds(xs[i],ys[i],70,78);
+    loadButton.setBounds(40,145,125,34); sampleLabel.setBounds(180,151,850,24);
+    const int x1[]={38,148,258,368};
+    for(int i=0;i<4;++i) knobs[(size_t)i]->setBounds(x1[i],286,90,108);
+    filterType.setBounds(574,279,180,28);
+    knobs[4]->setBounds(770,277,105,120); knobs[5]->setBounds(900,277,105,120);
+    performance.setBounds(574,365,125,27); playMode.setBounds(710,365,125,27);
+    knobs[6]->setBounds(870,350,90,110); knobs[7]->setBounds(970,350,90,110);
+    const int modX[]={38,145,252,359};
+    for(int i=0;i<4;++i) knobs[(size_t)(10+i)]->setBounds(modX[i],504,90,112);
+    knobs[14]->setBounds(465,500,65,100); knobs[15]->setBounds(465,595,65,90);
+    tremolo.setBounds(40,640,120,24);
+    distortion.setBounds(574,498,160,28);
+    knobs[12]->setBounds(750,505,90,110); knobs[13]->setBounds(850,505,90,110);
+    knobs[8]->setBounds(950,505,90,110); knobs[9]->setBounds(950,605,90,80);
+    knobs[16]->setBounds(575,605,80,80); knobs[17]->setBounds(665,605,80,80);
+    knobs[18]->setBounds(755,605,80,80); knobs[19]->setBounds(850,605,80,80);
 }
