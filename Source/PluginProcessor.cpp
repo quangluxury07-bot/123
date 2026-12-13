@@ -30,6 +30,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout DukeNeuroX4AudioProcessor::c
     f("stereo","Stereo Width",0.0f,2.0f,1.0f); c("distType","Distortion",{"Off","Soft Clip","Hard Clip","Fold","Bit Crush"},0);
     f("drive","Drive",0.0f,24.0f,3.0f); f("distMix","Dist Mix",0.0f,1.0f,0.0f);
     f("lfoRate","LFO Rate",0.05f,20.0f,3.0f); f("lfoDepth","LFO Depth",0.0f,1.0f,0.0f);
+    f("tempo","Tempo",40.0f,240.0f,120.0f,0.1f);
+    f("gate","Gate",1.0f,100.0f,80.0f,1.0f);
+    f("octaves","Octaves",1.0f,4.0f,2.0f,1.0f);
+    f("mix","Mix",0.0f,1.0f,1.0f);
     b("tremolo","Tremolo",false);
     return {p.begin(), p.end()};
 }
