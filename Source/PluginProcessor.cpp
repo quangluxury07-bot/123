@@ -82,7 +82,7 @@ void DukeNeuroX4AudioProcessor::noteOn(int note, float velocity)
     if (performance != 1)
         for (auto& v : voices) if (v.active) { v.envelope.noteOff(); if (performance == 0) v.active = false; }
     auto it = std::find_if(voices.begin(), voices.end(), [](const Voice& v) { return !v.active; });
-    if (it == voices.end()) it = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) { return a.envelope.getCurrent עלValue() < b.envelope.getCurrentValue(); });
+    if (it == voices.end()) it = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) { return a.envelope.getCurrentValue() < b.envelope.getCurrentValue(); });
     auto& v = *it;
     v.note = note; v.position = 0.0; v.velocity = velocity; v.active = true;
     v.increment = juce::MidiMessage::getMidiNoteInHertz(note) / juce::MidiMessage::getMidiNoteInHertz(60) * sourceSampleRate / currentSampleRate;
