@@ -49,7 +49,12 @@ private:
     double lfoPhase = 0.0;
     juce::Random random;
     float readSample(int channel, int position) const;
-    float get(const char* id) const { return parameters.getRawParameterValue(id)->load(); }
+    float get(const char* id) const
+    {
+        const auto* value = parameters.getRawParameterValue(id);
+        jassert(value != nullptr);
+        return value != nullptr ? value->load() : 0.0f;
+    }
     void noteOn(int note, float velocity);
     void noteOff(int note);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DukeNeuroX4AudioProcessor)
