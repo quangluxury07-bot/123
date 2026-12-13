@@ -2,7 +2,7 @@ name: Build DUKE NEURO X4 (Windows x64)
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fix/gui-parameter-crash ]
 jobs:
   build:
     runs-on: windows-2022

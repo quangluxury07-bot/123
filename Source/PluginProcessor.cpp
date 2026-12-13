@@ -30,6 +30,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout DukeNeuroX4AudioProcessor::c
     f("stereo","Stereo Width",0.0f,2.0f,1.0f); c("distType","Distortion",{"Off","Soft Clip","Hard Clip","Fold","Bit Crush"},0);
     f("drive","Drive",0.0f,24.0f,3.0f); f("distMix","Dist Mix",0.0f,1.0f,0.0f);
     f("lfoRate","LFO Rate",0.05f,20.0f,3.0f); f("lfoDepth","LFO Depth",0.0f,1.0f,0.0f);
+    f("tempo","Tempo",40.0f,240.0f,120.0f,0.1f);
+    f("gate","Gate",1.0f,100.0f,80.0f,1.0f);
+    f("octaves","Octaves",1.0f,4.0f,2.0f,1.0f);
+    f("mix","Mix",0.0f,1.0f,1.0f);
     b("tremolo","Tremolo",false);
     return {p.begin(), p.end()};
 }
@@ -82,7 +86,7 @@ void DukeNeuroX4AudioProcessor::noteOn(int note, float velocity)
     if (performance != 1)
         for (auto& v : voices) if (v.active) { v.envelope.noteOff(); if (performance == 0) v.active = false; }
     auto it = std::find_if(voices.begin(), voices.end(), [](const Voice& v) { return !v.active; });
-    if (it == voices.end()) it = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) { return a.envelope.getCurrent עלValue() < b.envelope.getCurrentValue(); });
+    if (it == voices.end()) it = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) { return a.envelope.getCurrentValue() < b.envelope.getCurrentValue(); });
     auto& v = *it;
     v.note = note; v.position = 0.0; v.velocity = velocity; v.active = true;
     v.increment = juce::MidiMessage::getMidiNoteInHertz(note) / juce::MidiMessage::getMidiNoteInHertz(60) * sourceSampleRate / currentSampleRate;
